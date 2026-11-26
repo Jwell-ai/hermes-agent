@@ -1,11 +1,16 @@
 """Regression coverage for the 2D game artifact upload harness."""
 
+import shutil
+import subprocess
 from types import SimpleNamespace
 from unittest.mock import patch
+
+import pytest
 
 from tools.alphart_tools import (
     CANVAS_GENERATE_GAME_SCHEMA,
     _game_artifact_harness_feedback,
+    _game_browserless_harness_source,
     _game_runtime_harness_feedback,
     _prepare_game_html_for_upload,
     _request_game_upload_target,
@@ -123,6 +128,47 @@ def test_game_runtime_harness_passes_local_artifacts_to_browserless(monkeypatch)
         ) == ""
 
     assert captured["json"]["context"]["assets"]["game.js"]["content_type"] == "text/javascript"
+
+
+def test_browserless_function_parses_and_serves_a_relative_asset():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is required to exercise the Browserless function")
+    check = """
+const assert = require('node:assert/strict');
+globalThis.URL = undefined;
+let served;
+const page = {
+  on(event, handler) { if (event === 'request') this.handleRequest = handler; },
+  async setRequestInterception() {},
+  async setViewport() {},
+  async setContent() {
+    this.handleRequest({
+      url: () => 'https://alphart-game.local/%2Fassets/game%20script.js?v=1',
+      respond: async (response) => { served = response; },
+      abort: async () => {},
+    });
+    throw new Error('simulated render error');
+  },
+};
+module.exports({ page, context: { assets: {
+  'assets/game script.js': { body: 'YWJj', content_type: 'text/javascript' },
+} } }).then(({ data, type }) => {
+  assert.equal(served?.status, 200);
+  assert.equal(served.body.toString(), 'abc');
+  assert.equal(type, 'application/json');
+  assert.equal(data.ok, false);
+  assert.ok(data.violations.some((violation) => violation.includes('simulated render error')));
+}).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
+"""
+    result = subprocess.run(
+        [node], input=_game_browserless_harness_source() + check,
+        text=True, capture_output=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_game_runtime_harness_returns_browserless_violations(monkeypatch):

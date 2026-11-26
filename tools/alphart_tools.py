@@ -3568,6 +3568,7 @@ def _game_browserless_harness_source() -> str:
   const html = String(context.html || "");
   const timeout = Math.max(1000, Number(context.timeout) || 30000);
   const assetOrigin = "https://alphart-game.local";
+  const assetPrefix = `${assetOrigin}/`;
   const assets = context.assets && typeof context.assets === "object" ? context.assets : {};
   const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' ${assetOrigin}; style-src 'unsafe-inline' ${assetOrigin}; img-src data: blob: ${assetOrigin}; media-src data: blob: ${assetOrigin}; font-src data: ${assetOrigin}; connect-src 'none';">`;
   const base = `<base href="${assetOrigin}/">`;
@@ -3587,9 +3588,10 @@ def _game_browserless_harness_source() -> str:
   page.on("request", (request) => {
     const url = String(request.url() || "");
     try {
-      const parsed = new URL(url);
-      if (parsed.origin === assetOrigin) {
-        const key = decodeURIComponent(parsed.pathname).replace(/^\\/+/, "");
+      if (url.startsWith(assetPrefix)) {
+        // Browserless v1's NodeVM does not expose the global URL constructor.
+        const path = url.slice(assetPrefix.length).split(/[?#]/, 1)[0];
+        const key = decodeURIComponent(path).replace(/^\/+/, "");
         const asset = assets[key];
         if (asset && typeof asset.body === "string") {
           request.respond({
@@ -3732,7 +3734,7 @@ def _game_browserless_harness_source() -> str:
     }
   }
   for (const error of pageErrors) violations.push(`runtime: ${error}`);
-  return { ok: violations.length === 0, violations };
+  return { data: { ok: violations.length === 0, violations }, type: "application/json" };
 };'''
 
 
